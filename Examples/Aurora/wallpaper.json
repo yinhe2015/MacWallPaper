@@ -6,8 +6,10 @@
   "author": {
     "name": "MacWallPaper",
     "websites": [
-      "https://github.com/yinhe2015/MacWallPaper",
-      "https://github.com/yinhe2015/MacWallPaper/releases"
+      "https://github.com/yinhe2015/MacWallPaper"
+    ],
+    "wallpaperWebsites": [
+      "https://github.com/yinhe2015/MacWallPaper/tree/main/Examples/Aurora"
     ]
   }
 }

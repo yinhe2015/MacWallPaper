@@ -5,33 +5,45 @@ struct Author: Codable, Equatable {
     var name: String
     var websites: [String]
 
-    init(name: String, websites: [String]) throws {
+    var wallpaperWebsites: [String]
+    var isEmpty: Bool { name.isEmpty && websites.isEmpty && wallpaperWebsites.isEmpty }
+
+    init(name: String, websites: [String], wallpaperWebsites: [String] = []) throws {
         self.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        self.websites = []
-        for site in websites {
+        self.websites = try Self.normalize(websites, label: "个人网站")
+        self.wallpaperWebsites = try Self.normalize(wallpaperWebsites, label: "壁纸网站")
+    }
+
+    private static func normalize(_ sites: [String], label: String) throws -> [String] {
+        var result = [String]()
+        for site in sites {
             let address = site.trimmingCharacters(in: .whitespacesAndNewlines)
             if address.isEmpty { continue }
             let value = address.contains("://") ? address : "https://" + address
             guard let url = URL(string: value), ["http", "https"].contains(url.scheme?.lowercased()),
                   let host = url.host, !host.isEmpty, url.user == nil, url.password == nil else {
-                throw Problem("作者网站地址无效：\(address)")
+                throw Problem("\(label)地址无效：\(address)")
             }
-            if !self.websites.contains(value) { self.websites.append(value) }
+            if !result.contains(value) { result.append(value) }
         }
+        return result
     }
-    enum CodingKeys: String, CodingKey { case name, websites, website }
+    enum CodingKeys: String, CodingKey { case name, websites, website, wallpaperWebsites }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        let key: CodingKeys = c.contains(.websites) ? .websites : .website
-        let sites: [String]
-        if let single = try? c.decode(String.self, forKey: key) { sites = [single] }
-        else { sites = try c.decodeIfPresent([String].self, forKey: key) ?? [] }
-        try self.init(name: c.decodeIfPresent(String.self, forKey: .name) ?? "", websites: sites)
+        func sites(_ key: CodingKeys) throws -> [String] {
+            if let single = try? c.decode(String.self, forKey: key) { return [single] }
+            return try c.decodeIfPresent([String].self, forKey: key) ?? []
+        }
+        try self.init(name: c.decodeIfPresent(String.self, forKey: .name) ?? "",
+                      websites: sites(c.contains(.websites) ? .websites : .website),
+                      wallpaperWebsites: sites(.wallpaperWebsites))
     }
     func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
-        try c.encode(name, forKey: .name)
-        try c.encode(websites, forKey: .websites)
+        if !name.isEmpty { try c.encode(name, forKey: .name) }
+        if !websites.isEmpty { try c.encode(websites, forKey: .websites) }
+        if !wallpaperWebsites.isEmpty { try c.encode(wallpaperWebsites, forKey: .wallpaperWebsites) }
     }
 }
 

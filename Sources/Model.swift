@@ -172,7 +172,7 @@ enum Page: String {
         let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty, let i = walls.firstIndex(where: { $0.id == wall.id }) else { throw Problem("请填写壁纸名称。") }
         var copy = walls[i]
-        if let author { copy.author = author.name.isEmpty && author.websites.isEmpty ? nil : author }
+        if let author { copy.author = author.isEmpty ? nil : author }
         copy.name = title
         copy.summary = summary.trimmingCharacters(in: .whitespacesAndNewlines)
         try copy.write(to: copy.folder)

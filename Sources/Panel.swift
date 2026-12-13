@@ -100,9 +100,7 @@ struct Panel: View {
             }.background(Color(nsColor: .windowBackgroundColor))
             if model.page == .library || model.page == .history, let wall = model.walls.first(where: { $0.id == inspected }) {
                 Divider()
-                WallpaperInspector(model: model, wall: wall, name: wall.name, summary: wall.summary ?? "",
-                                   authorName: wall.author?.name ?? "",
-                                   sites: wall.author?.websites.joined(separator: "\n") ?? "") {
+                WallpaperInspector(model: model, wall: wall, name: wall.name, summary: wall.summary ?? "") {
                     inspected = nil
                 }.id(wall.id)
             }
@@ -351,12 +349,85 @@ private struct WallpaperInspector: View {
     let wall: Wallpaper
     @State var name: String
     @State var summary: String
-    @State var authorName: String
-    @State var sites: String
+    @State private var editingAuthor = false
+    @State private var authorName = ""
+    @State private var personalSites = ""
+    @State private var wallpaperSites = ""
     let close: () -> Void
     private var edited: Bool {
-        name != wall.name || summary != (wall.summary ?? "") || authorName != (wall.author?.name ?? "")
-            || sites != (wall.author?.websites.joined(separator: "\n") ?? "")
+        name != wall.name || summary != (wall.summary ?? "")
+    }
+
+    private func siteEditor(_ title: String, text: Binding<String>) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.subheadline.weight(.medium))
+            TextEditor(text: text)
+                .font(.body)
+                .disableAutocorrection(true)
+                .scrollContentBackground(.hidden)
+                .padding(.vertical, 4).frame(height: 66)
+                .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
+                .overlay(RoundedRectangle(cornerRadius: 6).stroke(.secondary.opacity(0.3)))
+                .accessibilityLabel(title)
+        }
+    }
+
+    @ViewBuilder private func links(_ title: String, _ sites: [String]) -> some View {
+        if !sites.isEmpty {
+            VStack(alignment: .leading, spacing: 5) {
+                Text(title).font(.caption).foregroundStyle(.secondary)
+                ForEach(sites, id: \.self) { address in
+                    if let url = URL(string: address) {
+                        Link(destination: url) {
+                            Label(address, systemImage: "arrow.up.right.square").lineLimit(1).truncationMode(.middle)
+                        }.help(address)
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var authorSection: some View {
+        if editingAuthor {
+            TextField("作者", text: $authorName, prompt: Text("作者名字（可选）"))
+                .textFieldStyle(.roundedBorder)
+            siteEditor("作者个人网站", text: $personalSites)
+            siteEditor("壁纸网站", text: $wallpaperSites)
+            Text("每行一个网址，按回车换行。留空后不显示。")
+                .font(.caption).foregroundStyle(.secondary)
+            HStack {
+                Spacer()
+                Button("取消") { editingAuthor = false }
+                Button("保存作者和网站") {
+                    do {
+                        let author = try Author(name: authorName,
+                            websites: personalSites.components(separatedBy: .newlines),
+                            wallpaperWebsites: wallpaperSites.components(separatedBy: .newlines))
+                        try model.save(wall, name: wall.name, summary: wall.summary ?? "", author: author)
+                        editingAuthor = false
+                    } catch { model.alert(error.localizedDescription) }
+                }.buttonStyle(.borderedProminent)
+            }
+        } else {
+            if let author = wall.author {
+                if !author.name.isEmpty {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text("作者").foregroundStyle(.secondary)
+                        Text(author.name).textSelection(.enabled)
+                    }
+                }
+                links("作者个人网站", author.websites)
+                links("壁纸网站", author.wallpaperWebsites)
+            }
+            Button {
+                authorName = wall.author?.name ?? ""
+                personalSites = wall.author?.websites.joined(separator: "\n") ?? ""
+                wallpaperSites = wall.author?.wallpaperWebsites.joined(separator: "\n") ?? ""
+                editingAuthor = true
+            } label: {
+                Label("编辑作者和网站", systemImage: "pencil").frame(maxWidth: .infinity)
+            }
+        }
     }
 
     private func choice<T>(_ key: WritableKeyPath<Wallpaper, T?>) -> Binding<T?> {
@@ -382,15 +453,10 @@ private struct WallpaperInspector: View {
                             Button("还原") {
                                 name = wall.name
                                 summary = wall.summary ?? ""
-                                authorName = wall.author?.name ?? ""
-                                sites = wall.author?.websites.joined(separator: "\n") ?? ""
                             }
                             Button("保存") {
                                 do {
-                                    let author = try Author(name: authorName, websites: sites.components(separatedBy: .newlines))
-                                    try model.save(wall, name: name, summary: summary, author: author)
-                                    authorName = author.name
-                                    sites = author.websites.joined(separator: "\n")
+                                    try model.save(wall, name: name, summary: summary)
                                     name = name.trimmingCharacters(in: .whitespacesAndNewlines)
                                     summary = summary.trimmingCharacters(in: .whitespacesAndNewlines)
                                 } catch { model.alert(error.localizedDescription) }
@@ -400,18 +466,8 @@ private struct WallpaperInspector: View {
                     Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
                         GridRow { Text("名称"); TextField("壁纸名称", text: $name) }
                         GridRow { Text("简介"); TextField("可选", text: $summary, axis: .vertical).lineLimit(1...3) }
-                        GridRow { Text("作者"); TextField("作者名字", text: $authorName) }
-                        GridRow { Text("网站"); TextField("每行一个网址", text: $sites, axis: .vertical).lineLimit(2...5) }
                     }.textFieldStyle(.roundedBorder)
-                    if !edited, let author = wall.author {
-                        ForEach(author.websites, id: \.self) { address in
-                            if let url = URL(string: address) {
-                                Link(destination: url) {
-                                    Label(address, systemImage: "arrow.up.right.square").lineLimit(1).truncationMode(.middle)
-                                }.help(address)
-                            }
-                        }
-                    }
+                    authorSection
                     Divider()
                     if wall.type == .web {
                         Text("网页主文件").font(.headline)
@@ -440,7 +496,7 @@ private struct WallpaperInspector: View {
                     }
                     Button { model.export(wall) } label: {
                         Label("导出 WPKG", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity)
-                    }.disabled(edited || model.busy).help(edited ? "请先保存信息" : "导出壁纸和全部资源")
+                    }.disabled(edited || editingAuthor || model.busy).help(edited || editingAuthor ? "请先保存信息" : "导出壁纸和全部资源")
                     HStack {
                         Button { NSWorkspace.shared.activateFileViewerSelecting([wall.url]) } label: {
                             Label("在访达中显示", systemImage: "folder")

@@ -126,7 +126,7 @@ enum Library {
             wall = Wallpaper(name: name, type: .video, file: file, width: Int(abs(size.width)), height: Int(abs(size.height)),
                              fps: Double(rate), duration: duration, created: Date(), id: id)
         }
-        wall.author = manifest.author
+        wall.author = manifest.author.flatMap { $0.isEmpty ? nil : $0 }
         wall.summary = manifest.summary
         wall.displayFit = manifest.displayFit
         if let fps = manifest.maxFPS, [0,15,24,30,48,60,90,120].contains(fps) { wall.maxFPS = fps }

@@ -18,6 +18,14 @@ import WebKit
     }
     @MainActor static func main() async throws {
         _ = NSApplication.shared
+        let legacy = try JSONDecoder().decode(Author.self, from: Data(#"{"name":"A","websites":["example.org"]}"#.utf8))
+        precondition(legacy.websites == ["https://example.org"] && legacy.wallpaperWebsites.isEmpty)
+        let empty = try Author(name: "  ", websites: [" "], wallpaperWebsites: [""])
+        precondition(empty.isEmpty)
+        let onlyWallpaper = try Author(name: "", websites: [], wallpaperWebsites: ["demo.example", "demo.example", " "])
+        let encoded = try JSONEncoder().encode(onlyWallpaper)
+        let fields = try JSONSerialization.jsonObject(with: encoded) as! [String: [String]]
+        precondition(fields == ["wallpaperWebsites": ["https://demo.example"]])
         let base = Library.data
         defer { try? fm.removeItem(at: base) }
         let dir = base.appendingPathComponent("demo", isDirectory: true)
@@ -49,12 +57,13 @@ import WebKit
         try await reject(dir)
         try put("invalid",manifest)
         try await reject(dir)
-        try put(#"{"name":"星空","type":"web","main":"资源/星 空.html","author":{"name":"Author","websites":["https://example.org","https://example.com"]}}"#, manifest)
+        try put(#"{"name":"星空","type":"web","main":"资源/星 空.html","author":{"name":"Author","websites":["https://example.org","https://example.com"],"wallpaperWebsites":["https://example.org/demo","https://example.com/project"]}}"#, manifest)
         try put("<link rel='stylesheet' href='test.css'><body><script src='test.js'></script></body>", assets.appendingPathComponent("星 空.html"))
         try put("body.on{background:#00ff00}", assets.appendingPathComponent("test.css"))
         try put("document.body.className='on'", assets.appendingPathComponent("test.js"))
         let multi = try await Library.add(dir)
         precondition(multi.file == "资源/星 空.html" && multi.name == "星空" && multi.author?.websites.count == 2)
+        precondition(multi.author?.wallpaperWebsites == ["https://example.org/demo", "https://example.com/project"])
         try fm.removeItem(at: dir)
         try Package.export(multi, to: package)
         let imported = try await Library.add(package)
