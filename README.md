@@ -4,7 +4,7 @@
 
 ## 下载
 
-在 [GitHub Releases](https://github.com/yinhe2015/MacWallPaper/releases/latest) 下载对应安装包。Apple 芯片（M 系列）使用 `MacWallPaper-arm64.dmg`，Intel Mac 使用 `MacWallPaper-x86_64.dmg`。将应用拖到“应用程序”后打开，点击菜单栏图标即可进入控制面板。发布包使用临时签名，未经 Apple 公证。
+在 [GitHub Releases](https://github.com/yinhe2015/MacWallPaper/releases/latest) 下载 `MacWallPaper.dmg`。同一份通用安装包支持 Apple 芯片（arm64）和 Intel（x86_64）Mac。将应用拖到“应用程序”后打开，点击菜单栏图标即可进入控制面板。发布包使用临时签名，未经 Apple 公证。
 
 ## 构建
 
@@ -23,7 +23,7 @@
 
 单独构建时可执行 `ARCH=arm64 ./build.command -d` 或 `ARCH=x86_64 ./build.command -d`。本地输出路径相同，请在下一次构建前另存安装包。
 
-发布新版本时，更新 `Info.plist` 中的版本号并提交，然后推送匹配的版本标签。例如版本号为 `2.2.1` 时使用 `v2.2.1`。GitHub Actions 在 Apple 芯片与 Intel 两台 macOS 运行器上分别构建，挂载 DMG 并验证架构与签名。两项检查均通过后，工作流创建 Release 并上传两个安装包和 `SHA256SUMS.txt`。也可以从 Actions 页面选择分支手动试构建，分支构建只保留构建产物。
+发布新版本时，更新 `Info.plist` 中的版本号并提交，然后推送匹配的版本标签。例如版本号为 `2.2.2` 时使用 `v2.2.2`。GitHub Actions 在一台 Apple 芯片 Mac 上编译 arm64 和 x86_64，用 `lipo` 合并为通用程序并签名。工作流挂载安装包，验证两种架构和签名后，上传一个 `MacWallPaper.dmg` 到 Release，并在发布说明中提供 SHA-256。也可以从 Actions 页面选择分支手动试构建，分支构建只保留构建产物。
 
 ## 使用
 
