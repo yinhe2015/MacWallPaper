@@ -1,6 +1,10 @@
 # MacWallPaper
 
-使用 Swift、AppKit、SwiftUI 和 AVFoundation 编写的 macOS 菜单栏壁纸应用。支持 macOS 13 及以上版本，构建产物同时包含 Apple 芯片与 Intel 版本。
+使用 Swift、AppKit、SwiftUI 和 AVFoundation 编写的 macOS 菜单栏壁纸应用。支持 macOS 13 及以上版本，本地默认构建通用版。
+
+## 下载
+
+在 [GitHub Releases](https://github.com/yinhe2015/MacWallPaper/releases/latest) 下载对应安装包。Apple 芯片（M 系列）使用 `MacWallPaper-arm64.dmg`，Intel Mac 使用 `MacWallPaper-x86_64.dmg`。将应用拖到“应用程序”后打开，点击菜单栏图标即可进入控制面板。发布包使用临时签名，未经 Apple 公证。
 
 ## 构建
 
@@ -14,6 +18,12 @@
 | `./build.command -i -d` | 一次编译，同时安装和打包 |
 
 更新前退出正在使用的安装副本。打包前推出同名安装盘。生成 DMG 时脚本会通过访达设置窗口、背景和图标位置，系统可能要求允许终端控制访达。签名默认为本地临时签名，可通过 `SIGN_IDENTITY` 指定签名身份，脚本不执行公证。
+
+## 发布
+
+单独构建时可执行 `ARCH=arm64 ./build.command -d` 或 `ARCH=x86_64 ./build.command -d`。本地输出路径相同，请在下一次构建前另存安装包。
+
+发布新版本时，更新 `Info.plist` 中的版本号并提交，然后推送匹配的版本标签。例如版本号为 `2.2.1` 时使用 `v2.2.1`。GitHub Actions 在 Apple 芯片与 Intel 两台 macOS 运行器上分别构建，挂载 DMG 并验证架构与签名。两项检查均通过后，工作流创建 Release 并上传两个安装包和 `SHA256SUMS.txt`。也可以从 Actions 页面选择分支手动试构建，分支构建只保留构建产物。
 
 ## 使用
 

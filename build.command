@@ -10,6 +10,7 @@ usage() {
   -d, --dmg      同时生成 dist/MacWallPaper.dmg
   -h, --help     显示帮助
 可组合使用 -i -d 或 -id，只编译一次。
+环境变量 ARCH 可指定 arm64 或 x86_64，默认为 universal。
 HELP
 }
 install=0
@@ -24,6 +25,11 @@ for flag in "$@"; do
     esac
 done
 
+case "${ARCH:-universal}" in
+    universal) archs=(arm64 x86_64) ;;
+    arm64|x86_64) archs=("$ARCH") ;;
+    *) echo "不支持的架构 $ARCH" >&2; exit 2 ;;
+esac
 name=MacWallPaper
 mount="/Volumes/$name"
 if [[ $dmg == 1 && -e "$mount" ]]; then
@@ -42,10 +48,16 @@ bundle="$stage/$name.app"
 mkdir -p "$bundle/Contents/"{MacOS,Resources} "$stage/$name.iconset"
 xcrun swift Packaging/Artwork.swift "$stage" "$dmg"
 iconutil -c icns "$stage/$name.iconset" -o "$bundle/Contents/Resources/$name.icns"
-for arch in arm64 x86_64; do
+binaries=()
+for arch in "${archs[@]}"; do
     xcrun swiftc -O -whole-module-optimization -target "$arch-apple-macos13.0" wallpaper_mac.swift Sources/*.swift -o "$stage/$arch"
+    binaries+=("$stage/$arch")
 done
-xcrun lipo -create "$stage/arm64" "$stage/x86_64" -output "$bundle/Contents/MacOS/$name"
+if [[ ${#binaries[@]} -eq 1 ]]; then
+    cp "${binaries[0]}" "$bundle/Contents/MacOS/$name"
+else
+    xcrun lipo -create "${binaries[@]}" -output "$bundle/Contents/MacOS/$name"
+fi
 cp Info.plist "$bundle/Contents/"
 codesign --force --sign "${SIGN_IDENTITY:--}" "$bundle"
 codesign --verify --strict "$bundle"
@@ -90,7 +102,11 @@ ditto "$app" "$mount/$name.app"
 ln -s /Applications "$mount/Applications"
 mkdir "$mount/.background"
 cp "$stage/background.tiff" "$mount/.background/"
-osascript Packaging/Layout.applescript "$name"
+if [[ "${HEADLESS_DMG:-0}" == 1 ]]; then
+    python3 Packaging/layout_ci.py "$mount"
+else
+    osascript Packaging/Layout.applescript "$name"
+fi
 for i in {1..15}; do
     if [[ -s "$mount/.DS_Store" ]]; then break; fi
     sleep 1

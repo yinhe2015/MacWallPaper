@@ -1,0 +1,107 @@
+name: Build and release macOS DMGs
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dmg-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: macOS ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x86_64
+    env:
+      ARCH: ${{ matrix.arch }}
+      HEADLESS_DMG: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify host, version and history behavior
+        shell: bash
+        run: |
+          uname -m
+          test "$(uname -m)" = "$ARCH"
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            test "$GITHUB_REF_NAME" = "v$(plutil -extract CFBundleShortVersionString raw Info.plist)"
+          fi
+          xcrun swiftc Sources/State.swift Tests/History.swift -o "$RUNNER_TEMP/history-tests"
+          "$RUNNER_TEMP/history-tests"
+      - name: Build native app and installer
+        shell: bash
+        run: |
+          python3 -m venv "$RUNNER_TEMP/dmg-env"
+          source "$RUNNER_TEMP/dmg-env/bin/activate"
+          python3 -m pip install --only-binary=:all: --require-hashes -r Packaging/requirements-ci.txt
+          ./build.command -d
+      - name: Mount and check packaged app
+        shell: bash
+        run: |
+          mount="$RUNNER_TEMP/verify-dmg"
+          hdiutil attach -quiet -readonly -nobrowse -noautoopen -mountpoint "$mount" dist/MacWallPaper.dmg
+          trap 'hdiutil detach "$mount"' EXIT
+          app="$mount/MacWallPaper.app"
+          codesign --verify --strict --verbose "$app"
+          test "$(readlink "$mount/Applications")" = /Applications
+          test -s "$mount/.DS_Store"
+          test -s "$mount/.background/background.tiff"
+          actual="$(xcrun lipo -archs "$app/Contents/MacOS/MacWallPaper")"
+          echo "Packaged architecture: $actual"
+          test "$actual" = "$ARCH"
+          mv dist/MacWallPaper.dmg "dist/MacWallPaper-$ARCH.dmg"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dmg-${{ matrix.arch }}
+          path: dist/MacWallPaper-${{ matrix.arch }}.dmg
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  publish:
+    name: Publish both installers
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: dmg-*
+          merge-multiple: true
+          path: release
+      - name: Publish release with SHA-256 checksums
+        working-directory: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          sha256sum MacWallPaper-arm64.dmg MacWallPaper-x86_64.dmg > SHA256SUMS.txt
+          cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
+          MacWallPaper 支持 macOS 13 及以上版本。
+
+          - Apple 芯片（M 系列）请选择 **MacWallPaper-arm64.dmg**
+          - Intel 处理器请选择 **MacWallPaper-x86_64.dmg**
+
+          打开 DMG，将应用拖入“应用程序”。启动后点击菜单栏图标，在“壁纸库”导入视频、GIF 或静态图片。
+
+          本版本使用临时签名，未经 Apple 公证。可使用 SHA256SUMS.txt 核对下载文件。
+          NOTES
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "MacWallPaper $GITHUB_REF_NAME" \
+            --notes-file "$RUNNER_TEMP/notes.md" MacWallPaper-arm64.dmg MacWallPaper-x86_64.dmg SHA256SUMS.txt
