@@ -39,7 +39,9 @@ GitHub Actions 在一台 Apple 芯片 Mac 上分别编译 arm64 和 x86_64，用
 
 ## 网页壁纸与 WPKG
 
-下载 [极光之夜示例包](https://raw.githubusercontent.com/yinhe2015/MacWallPaper/main/Examples/Aurora.wpkg) 后双击导入，也可以直接拖入 [Aurora 文件夹](Examples/Aurora)。示例使用独立的 CSS、JavaScript 和 SVG。
+下载源码并解压后，将 [Examples/Aurora 文件夹](Examples/Aurora) 整体拖入壁纸库。示例使用独立的 CSS、JavaScript 和 SVG。
+
+网页壁纸切换时先显示本地预览，等桌面可见且网页绘制后再显示动画。同一显示器调整布局会保留网页状态。应用最多预热一个空白 WebKit 实例，预热不会运行未选中的壁纸脚本。
 
 - 自包含网页可直接拖入单个 HTML 文件。引用其他资源时，请拖入整个文件夹，使用 UTF-8 编码和相对路径。网页由 WebKit 自适应屏幕，按本地资源设计，请将外部依赖一并放进文件夹。
 - 文件夹可以省略配置。默认按顺序寻找 `index.html`、`wallpaper.mp4`、`wallpaper.png`、`wallpaper.jpg`、`wallpaper.gif`、`wallpaper.jpeg`、`index.htm`。

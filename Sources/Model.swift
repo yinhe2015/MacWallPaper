@@ -79,8 +79,19 @@ enum Page: String {
         } catch { alert(error.localizedDescription) }
     }
 
+    var panelVisible = false { didSet { prepareNextWebPage() } }
+
+    private func prepareNextWebPage() {
+        // Keep at most one blank process. It has no access to wallpaper files
+        // until selection. Release it during normal web wallpaper playback.
+        if (panelVisible || current?.type != .web) && walls.contains(where: { $0.type == .web }) {
+            WebSurface.warmUp()
+        } else {
+            WebSurface.discardSpare()
+        }
+    }
+
     // Keep startup errors available without interrupting a background launch.
-    var panelVisible = false
     private(set) var deferredError: String?
     func presentDeferredError() {
         guard let message = deferredError else { return }
@@ -111,6 +122,7 @@ enum Page: String {
                 try Task.checkCancellation()
                 try await engine.show(wall, limits: limits(for: wall), keepPosition: preserve, fill: !(wall.displayFit ?? fit))
                 selected = wall.id
+                prepareNextWebPage()
                 if !preserve { paused = false }
                 updateHistory { $0.select(wall.id) }
                 changed?()
@@ -200,6 +212,7 @@ enum Page: String {
             try FileManager.default.trashItem(at: wall.folder, resultingItemURL: nil)
             pending?.cancel()
             walls.removeAll { $0.id == wall.id }
+            prepareNextWebPage()
             updateHistory { $0.reconcile(Set(walls.map(\.id))) }
             if selected == wall.id {
                 engine.stop()

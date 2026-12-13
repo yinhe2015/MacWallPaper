@@ -44,12 +44,20 @@ struct Limits {
     }
 }
 
+private extension NSScreen {
+    var displayID: CGDirectDisplayID {
+        (deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value ?? 0
+    }
+}
+
 final class DesktopWindow: NSWindow {
+    let displayID: CGDirectDisplayID
     let surface: CALayer
     private(set) var page: WebSurface?
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
     init(screen: NSScreen, player: AVPlayer?, fill: Bool, web: Wallpaper?) {
+        displayID = screen.displayID
         if let player {
             let video = AVPlayerLayer(player: player)
             video.videoGravity = fill ? .resizeAspectFill : .resizeAspect
@@ -73,7 +81,7 @@ final class DesktopWindow: NSWindow {
         view.layer = surface
         view.wantsLayer = true
         if let web {
-            page = WebSurface(frame: view.bounds, root: web.folder, file: web.file)
+            page = WebSurface(frame: view.bounds, root: web.folder, file: web.file, desktop: true)
             contentView = page
         } else {
             contentView = view
@@ -123,7 +131,7 @@ final class Frames {
 
 @MainActor final class Playback {
     private var web: Wallpaper?
-    private var windows: [DesktopWindow] = []
+    private(set) var windows: [DesktopWindow] = []
     private(set) var player: AVQueuePlayer?
     private(set) var looper: AVPlayerLooper?
     private var frames: Frames?
@@ -164,13 +172,28 @@ final class Frames {
 
     func layout() {
         guard loaded else { return }
-        let old = windows
-        windows = NSScreen.screens.map { DesktopWindow(screen: $0, player: player, fill: fill, web: web) }
-        for window in windows {
+        // Display notifications also fire for changes that leave the desktop
+        // geometry untouched. Never tear down a live page just to resize it.
+        let screens = NSScreen.screens
+        guard !screens.isEmpty else { return }
+        var remaining = windows
+        windows = screens.map { screen in
+            if let index = remaining.firstIndex(where: { $0.displayID == screen.displayID }) {
+                let window = remaining.remove(at: index)
+                if window.frame != screen.frame { window.setFrame(screen.frame, display: true) }
+                if let video = window.surface as? AVPlayerLayer {
+                    video.videoGravity = fill ? .resizeAspectFill : .resizeAspect
+                } else {
+                    window.surface.contentsGravity = fill ? .resizeAspectFill : .resizeAspect
+                }
+                return window
+            }
+            let window = DesktopWindow(screen: screen, player: player, fill: fill, web: web)
             if let still { window.surface.contents = still }
             window.orderFrontRegardless()
+            return window
         }
-        for window in old { window.close() }
+        for window in remaining { window.close() }
         update()
     }
     func stop() {

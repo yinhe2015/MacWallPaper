@@ -76,7 +76,7 @@ jobs:
 
           打开 DMG，将应用拖入“应用程序”。启动后点击菜单栏图标，在“壁纸库”导入视频、GIF、静态图片、HTML、网页文件夹或 WPKG 壁纸包。
 
-          [下载极光之夜示例壁纸](https://raw.githubusercontent.com/yinhe2015/MacWallPaper/main/Examples/Aurora.wpkg)
+          下载并解压源码后，可将 [Examples/Aurora 示例文件夹](https://github.com/yinhe2015/MacWallPaper/tree/main/Examples/Aurora) 整体拖入壁纸库。
 
           本版本使用临时签名，未经 Apple 公证。
 
