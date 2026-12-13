@@ -100,7 +100,7 @@ struct Panel: View {
             }.background(Color(nsColor: .windowBackgroundColor))
             if model.page == .library || model.page == .history, let wall = model.walls.first(where: { $0.id == inspected }) {
                 Divider()
-                WallpaperInspector(model: model, wall: wall, name: wall.name, summary: wall.summary ?? "") {
+                WallpaperInspector(model: model, wall: wall) {
                     inspected = nil
                 }.id(wall.id)
             }
@@ -347,17 +347,13 @@ struct Panel: View {
 private struct WallpaperInspector: View {
     @ObservedObject var model: Model
     let wall: Wallpaper
-    @State var name: String
-    @State var summary: String
-    @State private var editingAuthor = false
+    @State private var name = ""
+    @State private var summary = ""
+    @State private var editing = false
     @State private var authorName = ""
     @State private var personalSites = ""
     @State private var wallpaperSites = ""
     let close: () -> Void
-    private var edited: Bool {
-        name != wall.name || summary != (wall.summary ?? "")
-    }
-
     private func siteEditor(_ title: String, text: Binding<String>) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title).font(.subheadline.weight(.medium))
@@ -387,45 +383,63 @@ private struct WallpaperInspector: View {
         }
     }
 
-    @ViewBuilder private var authorSection: some View {
-        if editingAuthor {
-            TextField("作者", text: $authorName, prompt: Text("作者名字（可选）"))
-                .textFieldStyle(.roundedBorder)
+    @ViewBuilder private var information: some View {
+        if editing {
+            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
+                GridRow { Text("名称"); TextField("壁纸名称", text: $name) }
+                GridRow { Text("简介"); TextField("可选", text: $summary, axis: .vertical).lineLimit(1...3) }
+                GridRow { Text("作者"); TextField("可选", text: $authorName) }
+            }.textFieldStyle(.roundedBorder)
             siteEditor("作者个人网站", text: $personalSites)
             siteEditor("壁纸网站", text: $wallpaperSites)
             Text("每行一个网址，按回车换行。留空后不显示。")
                 .font(.caption).foregroundStyle(.secondary)
             HStack {
                 Spacer()
-                Button("取消") { editingAuthor = false }
-                Button("保存作者和网站") {
+                Button("取消") { editing = false }
+                Button("保存") {
                     do {
                         let author = try Author(name: authorName,
                             websites: personalSites.components(separatedBy: .newlines),
                             wallpaperWebsites: wallpaperSites.components(separatedBy: .newlines))
-                        try model.save(wall, name: wall.name, summary: wall.summary ?? "", author: author)
-                        editingAuthor = false
+                        try model.save(wall, name: name, summary: summary, author: author)
+                        editing = false
                     } catch { model.alert(error.localizedDescription) }
                 }.buttonStyle(.borderedProminent)
+                    .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         } else {
-            if let author = wall.author {
-                if !author.name.isEmpty {
-                    HStack(alignment: .firstTextBaseline) {
+            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
+                GridRow(alignment: .firstTextBaseline) {
+                    Text("名称").foregroundStyle(.secondary)
+                    Text(wall.name).textSelection(.enabled)
+                }
+                if let summary = wall.summary, !summary.isEmpty {
+                    GridRow(alignment: .firstTextBaseline) {
+                        Text("简介").foregroundStyle(.secondary)
+                        Text(summary).textSelection(.enabled)
+                    }
+                }
+                if let author = wall.author, !author.name.isEmpty {
+                    GridRow(alignment: .firstTextBaseline) {
                         Text("作者").foregroundStyle(.secondary)
                         Text(author.name).textSelection(.enabled)
                     }
                 }
+            }
+            if let author = wall.author {
                 links("作者个人网站", author.websites)
                 links("壁纸网站", author.wallpaperWebsites)
             }
             Button {
+                name = wall.name
+                summary = wall.summary ?? ""
                 authorName = wall.author?.name ?? ""
                 personalSites = wall.author?.websites.joined(separator: "\n") ?? ""
                 wallpaperSites = wall.author?.wallpaperWebsites.joined(separator: "\n") ?? ""
-                editingAuthor = true
+                editing = true
             } label: {
-                Label("编辑作者和网站", systemImage: "pencil").frame(maxWidth: .infinity)
+                Label("编辑", systemImage: "pencil").frame(maxWidth: .infinity)
             }
         }
     }
@@ -446,28 +460,8 @@ private struct WallpaperInspector: View {
                 VStack(alignment: .leading, spacing: 12) {
                     Cover(wall: wall).clipShape(RoundedRectangle(cornerRadius: 11))
                     Text(wall.detail).font(.caption).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
-                    HStack {
-                        Text("壁纸信息").font(.headline)
-                        Spacer()
-                        if edited {
-                            Button("还原") {
-                                name = wall.name
-                                summary = wall.summary ?? ""
-                            }
-                            Button("保存") {
-                                do {
-                                    try model.save(wall, name: name, summary: summary)
-                                    name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-                                    summary = summary.trimmingCharacters(in: .whitespacesAndNewlines)
-                                } catch { model.alert(error.localizedDescription) }
-                            }.disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                        }
-                    }.controlSize(.small)
-                    Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
-                        GridRow { Text("名称"); TextField("壁纸名称", text: $name) }
-                        GridRow { Text("简介"); TextField("可选", text: $summary, axis: .vertical).lineLimit(1...3) }
-                    }.textFieldStyle(.roundedBorder)
-                    authorSection
+                    Text("壁纸信息").font(.headline)
+                    information
                     Divider()
                     if wall.type == .web {
                         Text("网页主文件").font(.headline)
@@ -496,7 +490,7 @@ private struct WallpaperInspector: View {
                     }
                     Button { model.export(wall) } label: {
                         Label("导出 WPKG", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity)
-                    }.disabled(edited || editingAuthor || model.busy).help(edited || editingAuthor ? "请先保存信息" : "导出壁纸和全部资源")
+                    }.disabled(editing || model.busy).help(editing ? "请先保存信息" : "导出壁纸和全部资源")
                     HStack {
                         Button { NSWorkspace.shared.activateFileViewerSelecting([wall.url]) } label: {
                             Label("在访达中显示", systemImage: "folder")
