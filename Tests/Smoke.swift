@@ -26,6 +26,8 @@ import ImageIO
             precondition(model.limits(for: model.walls.first).fps == model.fps)
             print(path, back.detail, "preview and edit OK")
             switch wall.type {
+            case .web:
+                precondition(["html", "htm"].contains(wall.url.pathExtension.lowercased()))
             case .gif:
                 let frames = try Frames(wall, limits: limits)
                 precondition(frames.index(at: 0.2) != 0 && frames.index(at: 1.01) == 0)

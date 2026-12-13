@@ -1,0 +1,13 @@
+{
+  "name": "极光之夜",
+  "type": "web",
+  "main": "aurora.html",
+  "summary": "夜空中的极光和缓慢移动的星轨。所有素材均在本地加载。",
+  "author": {
+    "name": "MacWallPaper",
+    "websites": [
+      "https://github.com/yinhe2015/MacWallPaper",
+      "https://github.com/yinhe2015/MacWallPaper/releases"
+    ]
+  }
+}

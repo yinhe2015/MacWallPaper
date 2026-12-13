@@ -6,6 +6,8 @@ import ServiceManagement
 final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelegate {
     let model = Model()
     private var panel: NSWindow?
+    private var initialPackages: [URL] = []
+    private var started = false
     private var status: NSStatusItem!
     private let menu = NSMenu()
     private let info = NSMenuItem()
@@ -48,7 +50,25 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelega
         events.addObserver(self, selector: #selector(sleep), name: NSWorkspace.screensDidSleepNotification, object: nil)
         events.addObserver(self, selector: #selector(wake), name: NSWorkspace.screensDidWakeNotification, object: nil)
         model.start()
+        started = true
+        if !initialPackages.isEmpty {
+            importPackages(initialPackages)
+            initialPackages = []
+        }
     }
+    func application(_ application: NSApplication, open urls: [URL]) {
+        let packages = urls.filter { $0.isFileURL && $0.pathExtension.lowercased() == "wpkg" }
+        guard !packages.isEmpty else { return }
+        if started { importPackages(packages) } else { initialPackages += packages }
+    }
+
+    private func importPackages(_ urls: [URL]) {
+        // Opening an associated file is an explicit import, not a normal launch.
+        openPanel()
+        model.page = .library
+        model.add(urls)
+    }
+
     @objc private func statusClicked(_ button: NSStatusBarButton) {
         if let event = NSApp.currentEvent,
            event.type == .rightMouseUp || event.modifierFlags.contains(.control) {

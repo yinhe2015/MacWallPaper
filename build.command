@@ -50,7 +50,7 @@ xcrun swift Packaging/Artwork.swift "$stage" "$dmg"
 iconutil -c icns "$stage/$name.iconset" -o "$bundle/Contents/Resources/$name.icns"
 binaries=()
 for arch in "${archs[@]}"; do
-    xcrun swiftc -O -whole-module-optimization -target "$arch-apple-macos13.0" wallpaper_mac.swift Sources/*.swift -o "$stage/$arch"
+    xcrun swiftc -I Sources/CArchive -O -whole-module-optimization -target "$arch-apple-macos13.0" wallpaper_mac.swift Sources/*.swift -o "$stage/$arch"
     binaries+=("$stage/$arch")
 done
 if [[ ${#binaries[@]} -eq 1 ]]; then

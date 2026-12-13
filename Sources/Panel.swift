@@ -3,6 +3,7 @@ import AVFoundation
 import ImageIO
 
 private func fullPreview(_ wall: Wallpaper) async -> CGImage? {
+    if wall.type == .web { return nil }
     if wall.type == .video {
         let generator = AVAssetImageGenerator(asset: AVURLAsset(url: wall.url))
         generator.appliesPreferredTrackTransform = true
@@ -99,7 +100,9 @@ struct Panel: View {
             }.background(Color(nsColor: .windowBackgroundColor))
             if model.page == .library || model.page == .history, let wall = model.walls.first(where: { $0.id == inspected }) {
                 Divider()
-                WallpaperInspector(model: model, wall: wall, name: wall.name, summary: wall.summary ?? "") {
+                WallpaperInspector(model: model, wall: wall, name: wall.name, summary: wall.summary ?? "",
+                                   authorName: wall.author?.name ?? "",
+                                   sites: wall.author?.websites.joined(separator: "\n") ?? "") {
                     inspected = nil
                 }.id(wall.id)
             }
@@ -168,11 +171,11 @@ struct Panel: View {
                     }.foregroundStyle(.white).clipShape(RoundedRectangle(cornerRadius: 18))
                 HStack(spacing: 0) {
                     let size = model.limits.size(wall)
-                    stat("渲染分辨率", "\(Int(size.width)) × \(Int(size.height))", "display")
+                    stat("渲染分辨率", wall.type == .web ? "自适应屏幕" : "\(Int(size.width)) × \(Int(size.height))", "display")
                     Divider().frame(height: 32)
-                    stat("最大帧率", model.animated ? (model.limits.fps == 0 ? "原始帧率" : "\(model.limits.fps) fps") : "静态", "speedometer")
+                    stat("最大帧率", wall.type == .web ? "WebKit" : model.animated ? (model.limits.fps == 0 ? "原始帧率" : "\(model.limits.fps) fps") : "静态", "speedometer")
                     Divider().frame(height: 32)
-                    stat("显示方式", model.effectiveFit ? "适应屏幕" : "填满屏幕", "aspectratio")
+                    stat("显示方式", wall.type == .web ? "网页布局" : model.effectiveFit ? "适应屏幕" : "填满屏幕", "aspectratio")
                 }.padding(.vertical, 17).background(.background, in: RoundedRectangle(cornerRadius: 14))
             }
         } else {
@@ -193,7 +196,8 @@ struct Panel: View {
     var empty: some View {
         VStack(spacing: 14) {
             Image(systemName: "photo.on.rectangle.angled").font(.system(size: 44)).foregroundStyle(accent)
-            Text(model.busy ? "正在导入…" : "拖入视频、图片或 GIF").font(.title3.bold())
+            Text(model.busy ? "正在导入…" : "拖入视频、图片、网页或壁纸包").font(.title3.bold())
+            Text("多文件网页请拖入整个文件夹").foregroundStyle(.secondary)
 
         }.frame(maxWidth: .infinity, minHeight: 300)
     }
@@ -204,7 +208,7 @@ struct Panel: View {
                 Picker("类型", selection: $filter) {
                     Text("全部").tag(nil as Kind?)
                     ForEach(Kind.allCases, id: \.self) { kind in Text(kind.title).tag(Optional(kind)) }
-                }.pickerStyle(.segmented).labelsHidden().frame(width: inspected == nil ? 292 : 250)
+                }.pickerStyle(.segmented).labelsHidden().frame(width: inspected == nil ? 334 : 266)
                 Spacer()
                 Button { NSWorkspace.shared.open(Library.root) } label: {
                     if inspected == nil { Label("打开目录", systemImage: "folder") }
@@ -347,8 +351,13 @@ private struct WallpaperInspector: View {
     let wall: Wallpaper
     @State var name: String
     @State var summary: String
+    @State var authorName: String
+    @State var sites: String
     let close: () -> Void
-    private var edited: Bool { name != wall.name || summary != (wall.summary ?? "") }
+    private var edited: Bool {
+        name != wall.name || summary != (wall.summary ?? "") || authorName != (wall.author?.name ?? "")
+            || sites != (wall.author?.websites.joined(separator: "\n") ?? "")
+    }
 
     private func choice<T>(_ key: WritableKeyPath<Wallpaper, T?>) -> Binding<T?> {
         Binding(get: { wall[keyPath: key] }, set: { value in model.setOption(wall, key, value) })
@@ -370,10 +379,18 @@ private struct WallpaperInspector: View {
                         Text("壁纸信息").font(.headline)
                         Spacer()
                         if edited {
-                            Button("还原") { name = wall.name; summary = wall.summary ?? "" }
+                            Button("还原") {
+                                name = wall.name
+                                summary = wall.summary ?? ""
+                                authorName = wall.author?.name ?? ""
+                                sites = wall.author?.websites.joined(separator: "\n") ?? ""
+                            }
                             Button("保存") {
                                 do {
-                                    try model.save(wall, name: name, summary: summary)
+                                    let author = try Author(name: authorName, websites: sites.components(separatedBy: .newlines))
+                                    try model.save(wall, name: name, summary: summary, author: author)
+                                    authorName = author.name
+                                    sites = author.websites.joined(separator: "\n")
                                     name = name.trimmingCharacters(in: .whitespacesAndNewlines)
                                     summary = summary.trimmingCharacters(in: .whitespacesAndNewlines)
                                 } catch { model.alert(error.localizedDescription) }
@@ -383,28 +400,47 @@ private struct WallpaperInspector: View {
                     Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
                         GridRow { Text("名称"); TextField("壁纸名称", text: $name) }
                         GridRow { Text("简介"); TextField("可选", text: $summary, axis: .vertical).lineLimit(1...3) }
+                        GridRow { Text("作者"); TextField("作者名字", text: $authorName) }
+                        GridRow { Text("网站"); TextField("每行一个网址", text: $sites, axis: .vertical).lineLimit(2...5) }
                     }.textFieldStyle(.roundedBorder)
-                    Divider()
-                    Text("显示设置").font(.headline)
-                    VStack(spacing: 8) {
-                        Picker("显示方式", selection: choice(\.displayFit)) {
-                            Text("跟随全局").tag(nil as Bool?)
-                            Text("填满屏幕").tag(Optional(false))
-                            Text("适应屏幕").tag(Optional(true))
-                        }
-                        if wall.type != .image {
-                            Picker("最大帧率", selection: choice(\.maxFPS)) {
-                                Text("跟随全局").tag(nil as Int?)
-                                Text("原始帧率").tag(Optional(0))
-                                ForEach([15, 24, 30, 48, 60, 90, 120], id: \.self) { Text("\($0) fps").tag(Optional($0)) }
+                    if !edited, let author = wall.author {
+                        ForEach(author.websites, id: \.self) { address in
+                            if let url = URL(string: address) {
+                                Link(destination: url) {
+                                    Label(address, systemImage: "arrow.up.right.square").lineLimit(1).truncationMode(.middle)
+                                }.help(address)
                             }
                         }
-                        Picker("最大分辨率", selection: choice(\.maxLines)) {
-                            Text("跟随全局").tag(nil as Int?)
-                            Text("原始分辨率").tag(Optional(0))
-                            ForEach([480,720,1080,1440,2160], id: \.self) { Text(String($0) + "p").tag(Optional($0)) }
-                        }
-                    }.pickerStyle(.menu)
+                    }
+                    Divider()
+                    if wall.type == .web {
+                        Text("网页主文件").font(.headline)
+                        Label(wall.file, systemImage: "globe").lineLimit(2).foregroundStyle(.secondary)
+                    } else {
+                        Text("显示设置").font(.headline)
+                        VStack(spacing: 8) {
+                            Picker("显示方式", selection: choice(\.displayFit)) {
+                                Text("跟随全局").tag(nil as Bool?)
+                                Text("填满屏幕").tag(Optional(false))
+                                Text("适应屏幕").tag(Optional(true))
+                            }
+                            if wall.type != .image {
+                                Picker("最大帧率", selection: choice(\.maxFPS)) {
+                                    Text("跟随全局").tag(nil as Int?)
+                                    Text("原始帧率").tag(Optional(0))
+                                    ForEach([15, 24, 30, 48, 60, 90, 120], id: \.self) { Text("\($0) fps").tag(Optional($0)) }
+                                }
+                            }
+                            Picker("最大分辨率", selection: choice(\.maxLines)) {
+                                Text("跟随全局").tag(nil as Int?)
+                                Text("原始分辨率").tag(Optional(0))
+                                ForEach([480,720,1080,1440,2160], id: \.self) { Text(String($0) + "p").tag(Optional($0)) }
+                            }
+                        }.pickerStyle(.menu)
+                    }
+                    Button { model.export(wall) } label: {
+                        Label("导出 WPKG", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity)
+                    }.disabled(edited || model.busy).help(edited ? "请先保存信息" : "导出壁纸和全部资源")
                     HStack {
                         Button { NSWorkspace.shared.activateFileViewerSelecting([wall.url]) } label: {
                             Label("在访达中显示", systemImage: "folder")

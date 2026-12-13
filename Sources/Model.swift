@@ -2,6 +2,10 @@ import SwiftUI
 import ServiceManagement
 import UniformTypeIdentifiers
 
+extension UTType {
+    static let wpkg = UTType(exportedAs: "cn.yinhe.mac-wall-paper.wpkg", conformingTo: .zip)
+}
+
 enum Page: String {
     case home = "首页", library = "壁纸库", history = "历史壁纸", settings = "设置"
     var symbol: String {
@@ -44,7 +48,7 @@ enum Page: String {
     }
     var fit: Bool {
         get { preferences.fit }
-        set { update { $0.fit = newValue }; engine.fill = !effectiveFit; engine.layout() }
+        set { update { $0.fit = newValue }; engine.fill = !effectiveFit; if current?.type != .web { engine.layout() } }
     }
     func update(_ change: (inout Preferences) -> Void) {
         guard writable else { return }
@@ -115,15 +119,16 @@ enum Page: String {
             }
         }
     }
-    func refresh() { if let current { apply(current, preserve: true) } }
+    func refresh() { if let current, current.type != .web { apply(current, preserve: true) } }
 
     func choose() {
         let picker = NSOpenPanel()
         picker.title = "导入壁纸"
         picker.prompt = "导入"
         picker.allowsMultipleSelection = true
-        picker.allowedContentTypes = [.image, .movie, .gif]
-        picker.canChooseDirectories = false
+        picker.allowedContentTypes = [.image, .movie, .gif, .html, .folder, .wpkg, .zip]
+        picker.message = "可选择单个 HTML、多文件网页目录、WPKG / ZIP 壁纸包、图片或视频。"
+        picker.canChooseDirectories = true
         if picker.runModal() == .OK { add(picker.urls) }
     }
     func add(_ urls: [URL]) {
@@ -147,10 +152,27 @@ enum Page: String {
             if !errors.isEmpty { alert(errors.joined(separator: "\n")) }
         }
     }
-    func save(_ wall: Wallpaper, name: String, summary: String) throws {
+    func export(_ wall: Wallpaper) {
+        let panel = NSSavePanel()
+        panel.title = "导出壁纸包"
+        panel.allowedContentTypes = [.wpkg]
+        panel.nameFieldStringValue = wall.name.replacingOccurrences(of: "/", with: "-") + ".wpkg"
+        guard panel.runModal() == .OK, let target = panel.url else { return }
+        busy = true
+        Task {
+            defer { busy = false }
+            do {
+                try await Task.detached(priority: .userInitiated) { try Package.export(wall, to: target) }.value
+                NSWorkspace.shared.activateFileViewerSelecting([target])
+            } catch { alert(error.localizedDescription) }
+        }
+    }
+
+    func save(_ wall: Wallpaper, name: String, summary: String, author: Author? = nil) throws {
         let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty, let i = walls.firstIndex(where: { $0.id == wall.id }) else { throw Problem("请填写壁纸名称。") }
         var copy = walls[i]
+        if let author { copy.author = author.name.isEmpty && author.websites.isEmpty ? nil : author }
         copy.name = title
         copy.summary = summary.trimmingCharacters(in: .whitespacesAndNewlines)
         try copy.write(to: copy.folder)

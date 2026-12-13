@@ -46,9 +46,10 @@ struct Limits {
 
 final class DesktopWindow: NSWindow {
     let surface: CALayer
+    private(set) var page: WebSurface?
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
-    init(screen: NSScreen, player: AVPlayer?, fill: Bool) {
+    init(screen: NSScreen, player: AVPlayer?, fill: Bool, web: Wallpaper?) {
         if let player {
             let video = AVPlayerLayer(player: player)
             video.videoGravity = fill ? .resizeAspectFill : .resizeAspect
@@ -71,7 +72,12 @@ final class DesktopWindow: NSWindow {
         let view = NSView(frame: NSRect(origin: .zero, size: screen.frame.size))
         view.layer = surface
         view.wantsLayer = true
-        contentView = view
+        if let web {
+            page = WebSurface(frame: view.bounds, root: web.folder, file: web.file)
+            contentView = page
+        } else {
+            contentView = view
+        }
         setFrame(screen.frame, display: true)
     }
 }
@@ -115,7 +121,8 @@ final class Frames {
     }
 }
 
-final class Playback {
+@MainActor final class Playback {
+    private var web: Wallpaper?
     private var windows: [DesktopWindow] = []
     private(set) var player: AVQueuePlayer?
     private(set) var looper: AVPlayerLooper?
@@ -133,11 +140,13 @@ final class Playback {
     @MainActor func show(_ wall: Wallpaper, limits: Limits, keepPosition: Bool, fill: Bool) async throws {
         let position = keepPosition ? player?.currentTime() : nil
         let item = wall.type == .video ? try await limits.videoItem(wall) : nil
-        let images = wall.type == .video ? nil : try Frames(wall, limits: limits)
+        if wall.type == .web { try await WebSurface.prepare() }
+        let images = wall.type == .image || wall.type == .gif ? try Frames(wall, limits: limits) : nil
         let first = images?.frame(0)
         if images != nil && first == nil { throw Problem("图片解码失败。") }
         try Task.checkCancellation()
         stop()
+        web = wall.type == .web ? wall : nil
         self.fill = fill
         if let item {
             let queue = AVQueuePlayer()
@@ -156,7 +165,7 @@ final class Playback {
     func layout() {
         guard loaded else { return }
         let old = windows
-        windows = NSScreen.screens.map { DesktopWindow(screen: $0, player: player, fill: fill) }
+        windows = NSScreen.screens.map { DesktopWindow(screen: $0, player: player, fill: fill, web: web) }
         for window in windows {
             if let still { window.surface.contents = still }
             window.orderFrontRegardless()
@@ -166,6 +175,7 @@ final class Playback {
     }
     func stop() {
         loaded = false
+        web = nil
         player?.pause()
         looper = nil
         player = nil
@@ -180,6 +190,7 @@ final class Playback {
         windows = []
     }
     private func update() {
+        for window in windows { window.page?.setPaused(paused || sleeping) }
         if paused || sleeping || windows.isEmpty {
             player?.pause()
             if let started { elapsed += CACurrentMediaTime() - started }
@@ -190,7 +201,7 @@ final class Playback {
             player?.play()
             guard let frames, frames.interval > 0, timer == nil else { return }
             started = CACurrentMediaTime()
-            let timer = Timer(timeInterval: frames.interval, repeats: true) { [weak self] _ in self?.drawFrame() }
+            let timer = Timer(timeInterval: frames.interval, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.drawFrame() } }
             self.timer = timer
             RunLoop.main.add(timer, forMode: .common)
         }

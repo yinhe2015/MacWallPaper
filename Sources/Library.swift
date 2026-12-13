@@ -4,12 +4,12 @@ import ImageIO
 import UniformTypeIdentifiers
 
 enum Kind: String, Codable, CaseIterable {
-    case video, image, gif
+    case video, image, gif, web
     var title: String {
-        switch self { case .video: return "视频"; case .image: return "静态图片"; case .gif: return "GIF" }
+        switch self { case .video: return "视频"; case .image: return "静态图片"; case .gif: return "GIF"; case .web: return "网页" }
     }
     var icon: String {
-        switch self { case .video: return "film"; case .image: return "photo"; case .gif: return "square.stack.3d.up" }
+        switch self { case .video: return "film"; case .image: return "photo"; case .gif: return "square.stack.3d.up"; case .web: return "globe" }
     }
 }
 
@@ -22,6 +22,7 @@ struct Problem: LocalizedError {
 struct Wallpaper: Codable, Identifiable {
     var name: String
     var summary: String?
+    var author: Author?
     var displayFit: Bool?
     var maxFPS: Int?
     var maxLines: Int?
@@ -33,10 +34,10 @@ struct Wallpaper: Codable, Identifiable {
     let duration: Double?
     let created: Date
     var id: String = ""
-    enum CodingKeys: String, CodingKey { case name, summary, displayFit, maxFPS, maxLines, type, file, width, height, fps, duration, created }
+    enum CodingKeys: String, CodingKey { case name, summary, author, displayFit, maxFPS, maxLines, type, file, width, height, fps, duration, created }
     var folder: URL { Library.root.appendingPathComponent(id, isDirectory: true) }
     var url: URL { folder.appendingPathComponent(file) }
-    var dimensions: String { "\(width) × \(height)" }
+    var dimensions: String { type == .web ? "自适应屏幕" : "\(width) × \(height)" }
     var detail: String {
         var parts = [type.title, dimensions]
         if let fps { parts.append("\(Int(fps.rounded())) fps") }
@@ -61,8 +62,12 @@ func thumbnail(_ source: CGImageSource, index: Int = 0, limit: Int) -> CGImage? 
 enum Library {
     static let card = CGSize(width: 304, height: 171)
     static let fm = FileManager.default
+    #if WALLPAPER_TEST
+    static let data = fm.temporaryDirectory.appendingPathComponent("wallpaper-tests-" + UUID().uuidString)
+    #else
     static let data = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("cn.yinhe.mac-wall-paper", isDirectory: true)
+    #endif
     static let root = data.appendingPathComponent("Wallpapers", isDirectory: true)
 
     static func load() throws -> [Wallpaper] {
@@ -73,27 +78,29 @@ enum Library {
         return folders.compactMap { folder -> Wallpaper? in
             guard let data = try? Data(contentsOf: folder.appendingPathComponent("wallpaper.json")),
                   var wall = try? decoder.decode(Wallpaper.self, from: data),
-                  !wall.file.contains("/"), wall.file != "..", wall.width > 0, wall.height > 0 else { return nil }
+                  Package.resource(wall.file, in: folder) != nil, wall.width > 0, wall.height > 0 else { return nil }
             wall.id = folder.lastPathComponent
             return fm.isReadableFile(atPath: wall.url.path) ? wall : nil
         }.sorted { $0.created > $1.created }
     }
 
     static func add(_ source: URL) async throws -> Wallpaper {
-        let name = source.deletingPathExtension().lastPathComponent
-        guard source.isFileURL, try source.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
-            throw Problem("请选择本地视频、图片或 GIF 文件。")
-        }
         let id = UUID().uuidString
         let temp = root.appendingPathComponent("." + id, isDirectory: true)
         try fm.createDirectory(at: temp, withIntermediateDirectories: true)
         defer { if fm.fileExists(atPath: temp.path) { try? fm.removeItem(at: temp) } }
-        let file = "wallpaper." + source.pathExtension.lowercased()
+        let (file, manifest) = try Package.prepare(source, at: temp)
+        let fallback = source.hasDirectoryPath ? source.lastPathComponent : source.deletingPathExtension().lastPathComponent
+        let title = manifest.name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let name = title.isEmpty ? fallback : title
         let url = temp.appendingPathComponent(file)
-        try fm.copyItem(at: source, to: url)
         let cover: CGImage
-        let wall: Wallpaper
-        if let image = CGImageSourceCreateWithURL(url as CFURL, nil),
+        var wall: Wallpaper
+        if ["html", "htm"].contains(url.pathExtension.lowercased()) {
+            cover = try await WebSurface.preview(root: temp, file: file)
+            wall = Wallpaper(name: name, type: .web, file: file, width: cover.width, height: cover.height,
+                             fps: nil, duration: nil, created: Date(), id: id)
+        } else if let image = CGImageSourceCreateWithURL(url as CFURL, nil),
            let properties = CGImageSourceCopyPropertiesAtIndex(image, 0, nil) as? [CFString: Any],
            var width = properties[kCGImagePropertyPixelWidth] as? Int,
            var height = properties[kCGImagePropertyPixelHeight] as? Int,
@@ -119,6 +126,11 @@ enum Library {
             wall = Wallpaper(name: name, type: .video, file: file, width: Int(abs(size.width)), height: Int(abs(size.height)),
                              fps: Double(rate), duration: duration, created: Date(), id: id)
         }
+        wall.author = manifest.author
+        wall.summary = manifest.summary
+        wall.displayFit = manifest.displayFit
+        if let fps = manifest.maxFPS, [0,15,24,30,48,60,90,120].contains(fps) { wall.maxFPS = fps }
+        if let lines = manifest.maxLines, [0,480,720,1080,1440,2160].contains(lines) { wall.maxLines = lines }
         let scale = max(card.width / CGFloat(cover.width), card.height / CGFloat(cover.height))
         let w = CGFloat(cover.width) * scale, h = CGFloat(cover.height) * scale
         guard let context = CGContext(data: nil, width: Int(card.width), height: Int(card.height),
