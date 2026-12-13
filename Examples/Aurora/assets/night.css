@@ -1,30 +1,13 @@
-body {
+html, body {
   margin: 0;
+  height: 100%;
   overflow: hidden;
-  background: radial-gradient(ellipse at 62% 96%, #678ba9, #123859 44%, #08132f 84%, #050b1e);
-  height: 100vh;
+  background: linear-gradient(#040b21, #123859 55%, #678ba9);
 }
-.curtain, .curtain::before, .curtain::after {
-  content: "";
+canvas, img {
   position: absolute;
-  inset: -24% -30%;
-  background: radial-gradient(ellipse at 50% 0, transparent 46%, #40edc482 53%, #3fcecf08 59%, transparent 64%);
-  animation: flow 17s ease-in-out infinite alternate;
+  bottom: 0;
+  width: 100%;
+  height: 100%;
 }
-.curtain::before {
-  opacity: .73;
-  background: radial-gradient(ellipse at 59% 0, transparent 35%, #b894ff91 46%, transparent 52%);
-  animation-duration: 11s;
-  animation-delay: -7s;
-}
-.curtain::after {
-  opacity: .55;
-  animation-duration: 23s;
-  animation-direction: alternate-reverse;
-}
-@keyframes flow {
-  from { transform: translate(-9%, -4%) rotate(-14deg) scaleY(.84); }
-  to { transform: translate(11%, 5%) rotate(13deg) scaleY(1.12); }
-}
-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-img { position: absolute; width: 100%; height: 38vh; bottom: 0; }
+img { height: 36%; }
