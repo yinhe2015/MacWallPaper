@@ -2,7 +2,7 @@ name: Universal macOS DMG
 
 on:
   push:
-    tags: ['v*']
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -31,9 +31,9 @@ jobs:
         run: |
           uname -m
           test "$(uname -m)" = arm64
-          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
-            test "$GITHUB_REF_NAME" = "v$(plutil -extract CFBundleShortVersionString raw Info.plist)"
-          fi
+          version="$(plutil -extract CFBundleShortVersionString raw Info.plist)"
+          [[ "$version" =~ ^[0-9]+[.][0-9]+[.][0-9]+$ ]]
+          echo "VERSION=$version" >> "$GITHUB_ENV"
           xcrun swiftc Sources/State.swift Tests/History.swift -o "$RUNNER_TEMP/history-tests"
           "$RUNNER_TEMP/history-tests"
       - name: Build arm64 and x86_64 slices and package one app
@@ -54,9 +54,10 @@ jobs:
           test -s "$mount/.background/background.tiff"
           executable="$app/Contents/MacOS/MacWallPaper"
           xcrun lipo -archs "$executable"
-          xcrun lipo -verify_arch arm64 x86_64 "$executable"
+          xcrun lipo "$executable" -verify_arch arm64 x86_64
+          test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$VERSION"
       - name: Keep a test build for manual branch runs
-        if: github.ref_type == 'branch'
+        if: github.ref != 'refs/heads/main'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: MacWallPaper-universal
@@ -65,7 +66,7 @@ jobs:
           compression-level: 0
           retention-days: 7
       - name: Publish one universal DMG
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -80,5 +81,12 @@ jobs:
           **SHA-256**
           NOTES
           printf '\n`%s`\n' "$(shasum -a 256 dist/MacWallPaper.dmg | cut -d ' ' -f 1)" >> "$RUNNER_TEMP/notes.md"
-          gh release create "$GITHUB_REF_NAME" --verify-tag --title "MacWallPaper $GITHUB_REF_NAME" \
-            --notes-file "$RUNNER_TEMP/notes.md" dist/MacWallPaper.dmg
+          printf '\n构建提交 `%s`\n' "$GITHUB_SHA" >> "$RUNNER_TEMP/notes.md"
+          release="v$VERSION"
+          if gh release view "$release" >/dev/null 2>&1; then
+            gh release upload "$release" dist/MacWallPaper.dmg --clobber
+            gh release edit "$release" --notes-file "$RUNNER_TEMP/notes.md"
+          else
+            gh release create "$release" --target "$GITHUB_SHA" --title "MacWallPaper $release" \
+              --notes-file "$RUNNER_TEMP/notes.md" dist/MacWallPaper.dmg
+          fi

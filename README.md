@@ -23,7 +23,9 @@
 
 单独构建时可执行 `ARCH=arm64 ./build.command -d` 或 `ARCH=x86_64 ./build.command -d`。本地输出路径相同，请在下一次构建前另存安装包。
 
-发布新版本时，更新 `Info.plist` 中的版本号并提交，然后推送匹配的版本标签。例如版本号为 `2.2.2` 时使用 `v2.2.2`。GitHub Actions 在一台 Apple 芯片 Mac 上编译 arm64 和 x86_64，用 `lipo` 合并为通用程序并签名。工作流挂载安装包，验证两种架构和签名后，上传一个 `MacWallPaper.dmg` 到 Release，并在发布说明中提供 SHA-256。也可以从 Actions 页面选择分支手动试构建，分支构建只保留构建产物。
+每次推送到 `main` 都会自动构建并发布，无需手动打标签。工作流读取 `Info.plist` 的 `CFBundleShortVersionString`（格式为 `主版本.次版本.修订号`）。新版本会创建对应的 GitHub Release。同一版本再次构建时，更新该 Release 的安装包和发布说明。发布说明包含安装包的 SHA-256 和本次构建的提交号。
+
+GitHub Actions 在一台 Apple 芯片 Mac 上分别编译 arm64 和 x86_64，用 `lipo` 合并为通用程序并签名。工作流挂载安装包，验证两种架构和签名后，上传一个 `MacWallPaper.dmg`。也可以在 Actions 页面手动运行，选择非主分支时只保存测试产物。
 
 ## 使用
 
