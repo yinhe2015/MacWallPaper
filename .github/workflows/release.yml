@@ -56,16 +56,24 @@ jobs:
           xcrun lipo -archs "$executable"
           xcrun lipo "$executable" -verify_arch arm64 x86_64
           test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$VERSION"
+      - name: Package each example wallpaper
+        run: |
+          shopt -s nullglob dotglob
+          for example in Examples/*/; do
+            python3 build-wpkg.py "$example"
+          done
       - name: Keep a test build for manual branch runs
         if: github.ref != 'refs/heads/main'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: MacWallPaper-universal
-          path: dist/MacWallPaper.dmg
+          path: |
+            dist/MacWallPaper.dmg
+            dist/*.wpkg
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
-      - name: Publish one universal DMG
+      - name: Publish the universal DMG and example wallpapers
         if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -74,21 +82,25 @@ jobs:
           cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
           **MacWallPaper.dmg** 适用于 Apple 芯片（arm64）和 Intel（x86_64）Mac，要求 macOS 13 或更高版本。
 
-          打开 DMG，将应用拖入“应用程序”。启动后点击菜单栏图标，在“壁纸库”导入视频、GIF、静态图片、HTML、网页文件夹或 WPKG 壁纸包。
+          打开 DMG，将应用拖入“应用程序”。启动后点击菜单栏图标，选择“控制面板”，在“壁纸库”导入视频、GIF、静态图片、HTML、网页文件夹或 WPKG 壁纸包。
 
-          下载并解压源码后，可将 [Examples/Aurora 示例文件夹](https://github.com/yinhe2015/MacWallPaper/tree/main/Examples/Aurora) 整体拖入壁纸库。
+          可直接下载下方的 `.wpkg` 示例壁纸包，双击或拖入壁纸库即可导入。
 
           本版本使用临时签名，未经 Apple 公证。
 
           **SHA-256**
           NOTES
-          printf '\n`%s`\n' "$(shasum -a 256 dist/MacWallPaper.dmg | cut -d ' ' -f 1)" >> "$RUNNER_TEMP/notes.md"
+          shopt -s nullglob dotglob
+          assets=(dist/MacWallPaper.dmg dist/*.wpkg)
+          for asset in "${assets[@]}"; do
+            printf '\n- `%s`  `%s`\n' "${asset##*/}" "$(shasum -a 256 "$asset" | cut -d ' ' -f 1)" >> "$RUNNER_TEMP/notes.md"
+          done
           printf '\n构建提交 `%s`\n' "$GITHUB_SHA" >> "$RUNNER_TEMP/notes.md"
           release="v$VERSION"
           if gh release view "$release" >/dev/null 2>&1; then
-            gh release upload "$release" dist/MacWallPaper.dmg --clobber
+            gh release upload "$release" "${assets[@]}" --clobber
             gh release edit "$release" --notes-file "$RUNNER_TEMP/notes.md"
           else
             gh release create "$release" --target "$GITHUB_SHA" --title "MacWallPaper $release" \
-              --notes-file "$RUNNER_TEMP/notes.md" dist/MacWallPaper.dmg
+              --notes-file "$RUNNER_TEMP/notes.md" "${assets[@]}"
           fi

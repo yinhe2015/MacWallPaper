@@ -29,15 +29,12 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelega
         }
         NSApp.mainMenu = main
         status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        if let button = status.button {
-            button.target = self
-            button.action = #selector(statusClicked(_:))
-            button.sendAction(on: [.leftMouseUp, .rightMouseUp])
-        }
+        status.button?.image = NSImage(systemSymbolName: "photo", accessibilityDescription: "MacWallPaper")
+        status.button?.toolTip = "MacWallPaper · 点击显示菜单"
+        status.menu = menu
         menu.delegate = self
-        let control = menu.addItem(withTitle: "控制面板", action: #selector(openPanel), keyEquivalent: ",")
+        let control = menu.addItem(withTitle: "控制面板", action: #selector(openPanel), keyEquivalent: "")
         control.target = self
-        control.image = NSImage(systemSymbolName: "rectangle.split.2x1", accessibilityDescription: nil)
         menu.addItem(.separator())
         menu.addItem(info)
         toggle.target = self
@@ -52,31 +49,16 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelega
         model.start()
         started = true
         if !initialPackages.isEmpty {
-            importPackages(initialPackages)
+            model.add(initialPackages)
             initialPackages = []
         }
     }
     func application(_ application: NSApplication, open urls: [URL]) {
         let packages = urls.filter { $0.isFileURL && $0.pathExtension.lowercased() == "wpkg" }
         guard !packages.isEmpty else { return }
-        if started { importPackages(packages) } else { initialPackages += packages }
+        if started { model.add(packages) } else { initialPackages += packages }
     }
 
-    private func importPackages(_ urls: [URL]) {
-        // Opening an associated file is an explicit import, not a normal launch.
-        openPanel()
-        model.page = .library
-        model.add(urls)
-    }
-
-    @objc private func statusClicked(_ button: NSStatusBarButton) {
-        if let event = NSApp.currentEvent,
-           event.type == .rightMouseUp || event.modifierFlags.contains(.control) {
-            menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.minY - 3), in: button)
-        } else {
-            openPanel()
-        }
-    }
     func applicationShouldOpenUntitledFile(_ sender: NSApplication) -> Bool { false }
     func applicationDidBecomeActive(_ notification: Notification) {
         model.login = SMAppService.mainApp.status
@@ -87,11 +69,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelega
     func applicationDidChangeScreenParameters(_ notification: Notification) { model.engine.layout() }
     func menuWillOpen(_ menu: NSMenu) { update() }
     private func update() {
-        status.button?.image = NSImage(systemSymbolName: model.animated && model.paused ? "pause.circle" : "play.rectangle",
-                                       accessibilityDescription: "MacWallPaper")
-        status.button?.toolTip = "MacWallPaper · 点击打开控制面板，右键显示菜单"
         info.title = model.current?.name ?? "未选择壁纸"
-        if let looper = model.engine.looper { info.title += "  ·  第 \(looper.loopCount + 1) 轮" }
         if let error = model.engine.looper?.error ?? model.engine.player?.currentItem?.error { info.title = error.localizedDescription }
         if let error = model.deferredError { info.title = error }
         toggle.isHidden = !model.animated

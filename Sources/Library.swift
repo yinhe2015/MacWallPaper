@@ -60,13 +60,14 @@ func thumbnail(_ source: CGImageSource, index: Int = 0, limit: Int) -> CGImage? 
 }
 
 enum Library {
+    static let identifier = "cn.yinhe.mac-wall-paper"
     static let card = CGSize(width: 304, height: 171)
     static let fm = FileManager.default
     #if WALLPAPER_TEST
     static let data = fm.temporaryDirectory.appendingPathComponent("wallpaper-tests-" + UUID().uuidString)
     #else
     static let data = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        .appendingPathComponent("cn.yinhe.mac-wall-paper", isDirectory: true)
+        .appendingPathComponent(identifier, isDirectory: true)
     #endif
     static let root = data.appendingPathComponent("Wallpapers", isDirectory: true)
 

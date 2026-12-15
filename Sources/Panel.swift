@@ -331,6 +331,9 @@ struct Panel: View {
                     Button("在访达中打开") { NSWorkspace.shared.open(Library.root) }
                 }
             }.padding(.horizontal, 18).background(.background, in: RoundedRectangle(cornerRadius: 14))
+            Button("🗑卸载本程序", role: .destructive) { model.uninstall() }
+                .buttonStyle(.borderedProminent).tint(.red).controlSize(.large)
+                .disabled(model.busy).padding(.top, 10)
         }.onAppear { model.login = SMAppService.mainApp.status }
     }
 
